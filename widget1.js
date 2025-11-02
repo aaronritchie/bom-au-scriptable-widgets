@@ -210,22 +210,18 @@ async function createHomeWidget() {
     
     widget.addSpacer(12);
     
-    // Rain forecast and fire danger
-    let rainFireStack = widget.addStack();
-    rainFireStack.layoutHorizontally();
-    
-    const nextRain = getNextRainTime(forecastHourly, forecastDaily, 25);
-    const rainText = rainFireStack.addText(`🌧 next ${nextRain}`);
+    // Rain forecast
+    let nextRainStack = widget.addStack();
+    const nextRain = getNextRainTime(forecastHourly, forecastDaily, 25, false);
+    const rainText = nextRainStack.addText(`🌧 next ${nextRain}`);
     rainText.font = Font.systemFont(16);
-    
-    rainFireStack.addSpacer(16);
-    
-    if (forecastDaily[0].fire_danger) {
-      const fireText = rainFireStack.addText(`🔥 ${forecastDaily[0].fire_danger}`);
-      fireText.font = Font.systemFont(16);
-    }
-    
-    rainFireStack.addSpacer();
+
+    widget.addSpacer(12);
+
+    // Fire danger
+    let fireStack = widget.addStack();
+    const fireText = fireStack.addText(`🔥 ${forecastDaily[0].fire_danger ?? 'No Rating'}`);
+    fireText.font = Font.systemFont(16);
     
     widget.addSpacer(12);
     
@@ -318,39 +314,26 @@ async function createLockScreenRectWidget() {
     
     // Temp and Humidity
     let tempAndHumidityStack = widget.addStack();
-
-    tempAndHumidityStack.addSpacer(); // left spacer to center
     const actualText = tempAndHumidityStack.addText(`${obs.temp}° 💧${obs.humidity}%`);
     actualText.font = Font.boldSystemFont(16);
-    tempAndHumidityStack.addSpacer(); // right spacer to center
 
     let coolerTempAndHumidityStack = widget.addStack();
-
-    coolerTempAndHumidityStack.addSpacer(); // left spacer to center
     const evapText = coolerTempAndHumidityStack.addText(`${coolerOutput.temp}° 💧${coolerOutput.humidity}%`);
     evapText.font = Font.systemFont(14);
     evapText.textColor = Color.blue();
-    coolerTempAndHumidityStack.addSpacer(); // right spacer to center
 
     // Max Temps
     widget.addSpacer(4);
     let maxTempsStack = widget.addStack();
-    maxTempsStack.addSpacer(); // left spacer to center
-
     const maxTempTextToday = maxTempsStack.addText(`To: ${obs.max_temp.value}°`);
     maxTempTextToday.font = Font.systemFont(14);
-
     const maxTempTextTomorrow = maxTempsStack.addText(` Tm: ${forecastDaily[1].temp_max}°`);
     maxTempTextTomorrow.font = Font.systemFont(14);
 
-    maxTempsStack.addSpacer(); // right spacer to center
-
     // // UV
     // let uvStack = widget.addStack();
-    // uvStack.addSpacer(); // left spacer to center
     // const uvText = uvStack.addText(`☀️ UV ${forecastHourly[0].uv}`);
     // uvText.font = Font.systemFont(14);
-    // uvStack.addSpacer(); // right spacer
 
     // // Sun
     // const sunriseTime = new Date(forecastDaily[0].astronomical.sunrise_time);
@@ -360,10 +343,8 @@ async function createLockScreenRectWidget() {
 
     // widget.addSpacer(4);
     // let sunStack = widget.addStack();
-    // sunStack.addSpacer(); // left spacer to center
     // const sunText = sunStack.addText(`↑ ${sunriseTime24} ↓ ${sunsetTime24}`);
     // sunText.font = Font.systemFont(14);
-    // sunStack.addSpacer(); // right spacer
 
     // // Rain
     // const nextRain = getNextRainTime(forecastHourly, forecastDaily, 25);
@@ -437,30 +418,48 @@ function calculateEvapCoolerOutput(tempIn, humidityIn, efficiency = 0.90, barome
     };
 }
 
-function getNextRainTime(hourlyData, dailyData, threshold = 25) {
-  const optionsDay = { weekday: 'short', timeZone: 'Australia/Sydney' }; // e.g., "Sun"
-  const optionsTime = { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Australia/Sydney' };
+function getNextRainTime(hourlyData, dailyData, threshold = 25, useShortNames = true) {
+  const optionsDay = { 
+    weekday: useShortNames ? 'short' : 'long', 
+    timeZone: 'Australia/Sydney' 
+  };
+  const optionsTime = { 
+    hour: '2-digit', 
+    minute: '2-digit', 
+    hour12: false, 
+    timeZone: 'Australia/Sydney' 
+  };
 
   // 1️⃣ Check hourly forecast first
   const nextHourlyRain = hourlyData.find(hour => hour.rain && hour.rain.chance >= threshold);
   if (nextHourlyRain) {
     const date = new Date(nextHourlyRain.time);
-    const day = date.toLocaleDateString('en-AU', optionsDay);
+    const dayLabel = formatDayLabel(date, useShortNames);
     const time = date.toLocaleTimeString('en-AU', optionsTime);
     const mm = nextHourlyRain.rain.amount.max ?? nextHourlyRain.rain.amount.min ?? 0;
-    return `${day} ${time} ${mm}mm`; // e.g., "Sun 16:00 (3 mm)"
+    return `${dayLabel ? dayLabel + ' ' : ''}${time} ${mm}mm`;
   }
 
   // 2️⃣ Fallback to daily forecast
   const nextDailyRain = dailyData.find(day => day.rain && day.rain.chance >= threshold);
   if (nextDailyRain) {
     const date = new Date(nextDailyRain.date);
-    const day = date.toLocaleDateString('en-AU', optionsDay);
+    const dayLabel = formatDayLabel(date, useShortNames);
     const mm = nextDailyRain.rain.amount.max ?? nextDailyRain.rain.amount.min ?? 0;
-    return `${day} ${mm}`; // e.g., "Sun (5 mm)"
+    return `${dayLabel ? dayLabel + ' ' : ''}${mm}mm`;
   }
 
-  return 'none'; // no rain expected
+  return 'none';
+}
+
+function formatDayLabel(date, useShortNames) {
+  const now = new Date();
+  const todayStr = now.toLocaleDateString('en-AU', { timeZone: 'Australia/Sydney' });
+  const dateStr = date.toLocaleDateString('en-AU', { timeZone: 'Australia/Sydney' });
+  if (dateStr !== todayStr) {
+    return useShortNames ? '' : 'Today';
+  }
+  return date.toLocaleDateString('en-AU', optionsDay);
 }
 
 const api = new WeatherApi();
@@ -489,9 +488,9 @@ if (config.runsInWidget) {
   Script.setWidget(widget);
 } else {
   // Preview
-  config.widgetFamily = 'small';
+  config.widgetFamily = 'large';
   const widget = await createHomeWidget();
-  widget.presentSmall();
+  widget.presentLarge();
 }
 
 Script.complete();
